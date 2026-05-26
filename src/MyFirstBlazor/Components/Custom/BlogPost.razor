@@ -1,0 +1,25 @@
+<div class="card shadow-sm">
+    <div class="card-body">
+        <h5 class="card-title">@Title</h5>
+        <h6 class="card-subtitle mb-2 text-muted small">
+            By <strong>@Author</strong> on @Date.ToString("MMM dd, yyyy")
+        </h6>
+        <h6 class="card-subtitle mb-2 text-muted">@Date.ToString("MMM dd, yyyy HH:mm")</h6>
+        <p class="card-text">@Content</p>
+    </div>
+</div>
+
+@code {
+    // Expose parameters so the parent loop can feed data into this component
+    [Parameter]
+    public string Title { get; set; } = "Untitled";
+
+    [Parameter]
+    public string Content { get; set; } = string.Empty;
+
+    [Parameter]
+    public DateTime Date { get; set; } = DateTime.Now;
+    
+    [Parameter]
+    public string Author { get; set; } = string.Empty;
+}

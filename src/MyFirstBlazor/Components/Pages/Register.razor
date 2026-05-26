@@ -1,0 +1,70 @@
+@page "/register"
+@rendermode InteractiveServer
+@using MyBlog.Shared.DTOs
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<PageTitle>Register</PageTitle>
+
+<div class="container mt-5" style="max-width: 450px;">
+    <div class="card p-4 shadow-sm">
+        <h3 class="text-center mb-3">Create an Account</h3>
+
+        <EditForm Model="model" OnValidSubmit="HandleRegister" FormName="RegisterForm">
+            <DataAnnotationsValidator />
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="alert alert-danger">@errorMessage</div>
+            }
+
+            <div class="mb-3">
+                <label class="form-label">Username</label>
+                <InputText class="form-control" @bind-Value="model.Username" />
+                <ValidationMessage For="() => model.Username" class="text-danger small" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Email</label>
+                <InputText class="form-control" @bind-Value="model.Email" />
+                <ValidationMessage For="() => model.Email" class="text-danger small" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Password</label>
+                <InputText type="password" class="form-control" @bind-Value="model.Password" />
+                <ValidationMessage For="() => model.Password" class="text-danger small" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Confirm Password</label>
+                <InputText type="password" class="form-control" @bind-Value="model.ConfirmPassword" />
+                <ValidationMessage For="() => model.ConfirmPassword" class="text-danger small" />
+            </div>
+
+            <button type="submit" class="btn btn-success w-100 mt-2">Register</button>
+        </EditForm>
+        <p class="text-center mt-3 small">Already have an account? <a href="/login">Log in here</a></p>
+    </div>
+</div>
+
+@code {
+    private RegisterRequest model = new();
+    private string errorMessage = string.Empty;
+
+    private async Task HandleRegister()
+    {
+        errorMessage = string.Empty;
+        var response = await Http.PostAsJsonAsync("api/auth/register", model);
+        
+        if (response.IsSuccessStatusCode)
+        {
+            Navigation.NavigateTo("/login");
+        }
+        else
+        {
+            var result = await response.Content.ReadFromJsonAsync<AuthResponse>();
+            errorMessage = result?.ErrorMessage ?? "An unexpected error occurred.";
+        }
+    }
+}

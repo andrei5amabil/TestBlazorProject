@@ -1,0 +1,138 @@
+@page "/channels"
+@using Microsoft.AspNetCore.SignalR.Client
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@using MyBlog.Shared.DTOs
+@inject HttpClient Http
+@inject ProtectedLocalStorage LocalStorage
+@inject NavigationManager Navigation
+
+<PageTitle>Channels</PageTitle>
+
+<AuthorizeView>
+    <Authorized>
+        <div class="d-flex" style="height: 80vh;">
+            <div class="bg-dark text-white p-3" style="width: 250px;">
+                <h5>💬 Channels</h5>
+                <hr />
+                <div class="nav flex-column nav-pills">
+                    @if (channelsList != null)
+                    {
+                        @foreach (var chan in channelsList)
+                        {
+                            <button class="btn btn-link nav-link text-start text-white @(activeChannelId == chan.Id ? "active bg-primary" : "")" 
+                                    @onclick="() => SwitchChannel(chan.Id)">
+                                # @chan.Name
+                            </button>
+                        }
+                    }
+                </div>
+            </div>
+
+            <div class="d-flex flex-column flex-grow-1 p-3 bg-light">
+                @if (activeChannelId > 0)
+                {
+                    <div class="flex-grow-1 overflow-auto border p-2 bg-white mb-2" style="border-radius: 5px;">
+                        @foreach (var msg in chatMessages)
+                        {
+                            <div class="mb-2 p-1">
+                                <span class="text-primary font-weight-bold"><strong>@msg.SenderUsername</strong></span>
+                                <span class="text-muted small ms-2">@msg.Timestamp.ToLocalTime().ToString("g")</span>
+                                <div class="text-dark">@msg.Content</div>
+                            </div>
+                        }
+                    </div>
+                    <div class="input-group">
+                        <input type="text" class="form-control" placeholder="Message this channel..." 
+                               @bind="currentInputText" @onkeyup="HandleKeyPress" />
+                        <button class="btn btn-primary" @onclick="SendMessagePayload">Send</button>
+                    </div>
+                }
+                else
+                {
+                    <div class="m-auto text-muted">Select a room from the channel list to start chatting!</div>
+                }
+            </div>
+        </div>
+    </Authorized>
+    <NotAuthorized>
+        <div class="alert alert-warning">You must be logged in to access communication channels.</div>
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    private HubConnection? hubConnection;
+    private List<ChannelDto>? channelsList;
+    private List<MessageReceiveDto> chatMessages = new();
+    private int activeChannelId = 0;
+    private string currentInputText = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Load active navigation channels available via the database REST route
+        try
+        {
+            channelsList = await Http.GetFromJsonAsync<List<ChannelDto>>("api/channels");
+        }
+        catch { channelsList = new(); }
+    }
+
+    private async Task SwitchChannel(int targetChannelId)
+    {
+        if (activeChannelId == targetChannelId) return;
+
+        // Clean up active listening loops if switching channels mid-session
+        if (hubConnection != null && activeChannelId > 0)
+        {
+            await hubConnection.InvokeAsync("LeaveChannel", activeChannelId);
+        }
+
+        activeChannelId = targetChannelId;
+        chatMessages.Clear();
+
+        // 1. Fetch historical record messages via API endpoint mapping
+        var historicalLogs = await Http.GetFromJsonAsync<List<MessageReceiveDto>>($"api/channels/{activeChannelId}/messages");
+        if (historicalLogs != null) chatMessages.AddRange(historicalLogs);
+
+        // 2. Initialize the Hub Client and append the access token to the query string
+        var tokenResult = await LocalStorage.GetAsync<string>("authToken");
+        
+        hubConnection = new HubConnectionBuilder()
+            .WithUrl(Navigation.ToAbsoluteUri($"{Http.BaseAddress}chathub"), options => {
+                options.AccessTokenProvider = () => Task.FromResult(tokenResult.Value);
+            })
+            .WithAutomaticReconnect()
+            .Build();
+
+        // 3. Register real-time incoming signal handlers matching the Hub invocation names
+        hubConnection.On<MessageReceiveDto>("ReceiveMessage", (incomingMessage) =>
+        {
+            if (incomingMessage.ChannelId == activeChannelId)
+            {
+                chatMessages.Add(incomingMessage);
+                InvokeAsync(StateHasChanged); // Force Blazor layout re-render on async events
+            }
+        });
+
+        await hubConnection.StartAsync();
+        await hubConnection.InvokeAsync("JoinChannel", activeChannelId);
+    }
+
+    private async Task SendMessagePayload()
+    {
+        if (hubConnection == null || string.IsNullOrWhiteSpace(currentInputText)) return;
+
+        // Dispatches content across the persistent WebSocket wire directly to the Hub method
+        await hubConnection.InvokeAsync("SendMessage", activeChannelId, currentInputText);
+        currentInputText = string.Empty;
+    }
+
+    private async Task HandleKeyPress(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await SendMessagePayload();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hubConnection != null) await hubConnection.DisposeAsync();
+    }
+}

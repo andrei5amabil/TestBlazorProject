@@ -1,0 +1,41 @@
+﻿@page "/counter"
+@rendermode InteractiveServer
+@inject IJSRuntime JS
+
+<PageTitle>Counter</PageTitle>
+
+<h1>Counter</h1>
+
+<p role="status">Current count: @currentCount</p>
+
+<button class="btn btn-primary" @onclick="IncrementCount">Click me</button>
+
+@code {
+    private int currentCount = 0;
+
+    // This lifecycle method runs after the component has finished rendering in the browser
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Read from localStorage when the page first loads
+            var savedCount = await JS.InvokeAsync<string>("localStorage.getItem", "blazor_count");
+            
+            if (!string.IsNullOrEmpty(savedCount) && int.TryParse(savedCount, out var parsedCount))
+            {
+                currentCount = parsedCount;
+                
+                // Force Blazor to re-render the UI with the loaded value
+                StateHasChanged(); 
+            }
+        }
+    }
+
+    private async Task IncrementCount()
+    {
+        currentCount++;
+        
+        // Save the new value to localStorage on every click
+        await JS.InvokeVoidAsync("localStorage.setItem", "blazor_count", currentCount.ToString());
+    }
+}
